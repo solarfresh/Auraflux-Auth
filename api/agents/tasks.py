@@ -74,25 +74,25 @@ def handle_embedding_request(event_type: str, payload: dict):
             - next_event_queue: Queue name for the next event.
     """
     task_id = handle_embedding_request.request.id
-    provider_id = payload.get('provider_id', None)
-    embedding_name = payload.get('embedding_name', 'unknown')
+    config = payload.get('config', {})
     next_event_type = payload.get('next_event_type', None)
     next_event_payload = payload.get('next_event_payload', {})
     next_event_queue = payload.get('next_event_queue', None)
+    provider_id = config.get('provider', None)
 
     if provider_id is None:
         raise ValueError("Provider ID is required in the payload.")
 
-    logger.info("Task %s: Handling embedding request for %s.", task_id, embedding_name)
+    logger.info("Task %s: Handling embedding request for embedding type %s.", task_id, payload.get('type', 'unknown'))
 
     try:
         with acquire_concurrency_slot(key_prefix=provider_id, max_concurrency=1, timeout=60):
             embedding_output = get_embedding_response(**payload)
     except Exception:
-        logger.critical("Task %s: Embedding execution failed for %s.", task_id, embedding_name)
+        logger.critical("Task %s: Embedding execution failed for embedding type %s.", task_id, payload.get('type', 'unknown'))
         embedding_output = None
 
-    if next_event_type:
+    if next_event_type and next_event_type is not None:
         next_event_payload.update({
             'embedding_output': embedding_output
         })
