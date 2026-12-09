@@ -122,7 +122,6 @@ def get_agent_response(
         raise e
 
 def get_embedding_response(
-    name: str,
     type: str,
     config: Dict[str, Any],
     payload: Dict[str, Any],
@@ -152,8 +151,8 @@ def get_embedding_response(
 
     except Exception as e:
         logger.error(
-            "Failed to generate embedding for instance '%s' with type '%s': %s",
-            name, type, str(e)
+            "Failed to generate embedding with type '%s': %s",
+            type, str(e)
         )
         raise e
 
