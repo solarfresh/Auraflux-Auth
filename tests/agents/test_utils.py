@@ -108,3 +108,57 @@ def test_get_embedding_response_engine_failure():
                 config={"model": "test", "provider": "openai"},
                 payload={"input_text": "test input"}
             )
+
+def _mock_orchestrator(result):
+    from unittest.mock import MagicMock
+    orchestrator = MagicMock()
+    orchestrator.execute = AsyncMock(return_value=result)
+    impl = MagicMock()
+    impl.orchestrator_class.return_value = orchestrator
+    impl.strategy_class.return_value = MagicMock()
+    impl.router_class.return_value = MagicMock()
+    return impl
+
+
+def _mock_agent_impl():
+    from unittest.mock import MagicMock
+    impl = MagicMock()
+    impl.config_class.side_effect = lambda **kw: kw
+    impl.build_agent.return_value = MagicMock()
+    return impl
+
+
+def test_get_orchestrator_response_happy_path():
+    from agents.utils import get_orchestrator_response
+    graph = {"nodes": [], "edges": []}
+    with patch("agents.utils.get_client_manager", return_value=Mock()), \
+         patch("agents.utils.AGENT_REGISTRY", {"A": _mock_agent_impl(), "B": _mock_agent_impl()}), \
+         patch("agents.utils.ORCHESTRATOR_REGISTRY", {"forward_graph_query": _mock_orchestrator(graph)}):
+        result = get_orchestrator_response(
+            type="forward_graph_query",
+            configs={"A": {"provider": "p", "model": "m"}, "B": {"provider": "p", "model": "m2"}},
+            payload={"source_node": {}},
+        )
+    assert result == graph
+
+
+def test_get_orchestrator_response_none_result():
+    from agents.utils import get_orchestrator_response
+    with patch("agents.utils.get_client_manager", return_value=Mock()), \
+         patch("agents.utils.AGENT_REGISTRY", {"A": _mock_agent_impl()}), \
+         patch("agents.utils.ORCHESTRATOR_REGISTRY", {"forward_graph_query": _mock_orchestrator(None)}):
+        result = get_orchestrator_response(
+            type="forward_graph_query",
+            configs={"A": {"provider": "p", "model": "m"}},
+            payload={},
+        )
+    assert result is None
+
+
+def test_get_orchestrator_response_unknown_type_raises():
+    from agents.utils import get_orchestrator_response
+    with patch("agents.utils.get_client_manager", return_value=Mock()), \
+         patch("agents.utils.AGENT_REGISTRY", {}), \
+         patch("agents.utils.ORCHESTRATOR_REGISTRY", {}):
+        with pytest.raises(KeyError):
+            get_orchestrator_response(type="unknown", configs={}, payload={})
