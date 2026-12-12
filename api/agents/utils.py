@@ -12,7 +12,9 @@ from auraflux_core.core.schemas.agents import AgentConfig
 from auraflux_core.core.schemas.clients import ClientConfig, ProviderConfig
 from auraflux_core.core.schemas.embeddings import EmbeddingConfig
 from auraflux_core.core.schemas.messages import Message
+from auraflux_core.core.schemas.orchestrators import OrchestratorConfig
 from auraflux_core.embeddings import EMBEDDING_REGISTRY
+from auraflux_core.orchestrators import ORCHESTRATOR_REGISTRY
 from services.engine import AurafluxEngineSingleton
 from services.exceptions import EngineInitializationError
 
@@ -119,6 +121,40 @@ def get_agent_response(
         return response.get('result')
     except Exception as e:
         logger.error(f"Engine execution failed for agent type {type}: {e}")
+        raise e
+
+def get_orchestrator_response(
+    type: str,
+    configs: Dict[str, Dict[str, Any]],
+    payload: Dict[str, Any],
+    **kwargs
+) -> Any:
+    """
+    Retrieves the orchestrator response with standardized unified contract.
+    configs holds one agent config per agent type; agents are assembled here
+    and injected into the orchestrator. Result is returned as-is.
+    """
+    try:
+        client_manager = get_client_manager()
+
+        agents = {}
+        for agent_type, config in configs.items():
+            impl = AGENT_REGISTRY[agent_type]
+            agents[agent_type] = impl.build_agent(
+                config=impl.config_class(**config),
+                client_manager=client_manager,
+            )
+
+        impl = ORCHESTRATOR_REGISTRY[type]
+        orchestrator = impl.orchestrator_class(
+            config=OrchestratorConfig(
+                strategy=impl.strategy_class(router=impl.router_class()),
+                agents=agents,
+            )
+        )
+        return async_to_sync(orchestrator.execute)(payload)
+    except Exception as e:
+        logger.error(f"Orchestrator execution failed for type {type}: {e}")
         raise e
 
 def get_embedding_response(
