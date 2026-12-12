@@ -3,12 +3,13 @@ import logging
 
 from core.celery_app import celery_app
 from messaging.constants import (AgentRequest, EmbeddingRequest,
-                                 UpdateModelFamilies)
+                                 OrchestratorRequest, UpdateModelFamilies)
 from messaging.tasks import publish_event
 from services.semaphore import acquire_concurrency_slot
 
 from .models import ModelFamilies, ModelProvider
 from .utils import (get_agent_response, get_embedding_response,
+                    get_orchestrator_response,
                     measure_model_provider_connection)
 
 logger = logging.getLogger(__name__)
@@ -96,6 +97,43 @@ def handle_embedding_request(event_type: str, payload: dict):
         next_event_payload.update({
             'embedding_output': embedding_output
         })
+        publish_event.delay(
+            event_type=next_event_type,
+            payload=next_event_payload,
+            queue=next_event_queue if next_event_queue else 'default'
+        )
+
+@celery_app.task(name=OrchestratorRequest.name, ignore_result=True)
+def handle_orchestrator_request(event_type: str, payload: dict):
+    """
+    Generic consumer task for handling orchestrator requests.
+
+    Payload aligned with the unified orchestrator contract:
+        - type: The orchestrator type identifier.
+        - configs: One agent configuration dictionary per agent type.
+        - payload: Execution payload.
+        - next_event_type / next_event_payload / next_event_queue: Optional follow-up event.
+    """
+    task_id = handle_orchestrator_request.request.id
+    configs = payload.get('configs', {})
+    next_event_type = payload.get('next_event_type', None)
+    next_event_payload = payload.get('next_event_payload', {})
+    next_event_queue = payload.get('next_event_queue', None)
+    provider_ids = [c.get('provider') for c in configs.values() if c.get('provider')]
+    if not provider_ids:
+        raise ValueError("Provider ID is required in the payload configs.")
+
+    logger.info("Task %s: Handling orchestrator request for type %s.", task_id, payload.get('type', 'unknown'))
+
+    try:
+        with acquire_concurrency_slot(key_prefix=provider_ids[0], max_concurrency=1, timeout=60):
+            orchestrator_output = get_orchestrator_response(**payload)
+    except Exception:
+        logger.critical("Task %s: Orchestrator execution failed for type %s.", task_id, payload.get('type', 'unknown'))
+        orchestrator_output = None
+
+    if next_event_type and next_event_type is not None:
+        next_event_payload.update({'orchestrator_output': orchestrator_output})
         publish_event.delay(
             event_type=next_event_type,
             payload=next_event_payload,

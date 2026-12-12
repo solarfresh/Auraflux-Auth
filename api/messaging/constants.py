@@ -13,6 +13,11 @@ class EmbeddingRequest:
     queue = Queue.AGENT
 
 
+class OrchestratorRequest:
+    name = "handle_orchestrator_request"
+    queue = Queue.AGENT
+
+
 class UpdateModelFamilies:
     name = "update_model_families"
     queue = Queue.IAM
