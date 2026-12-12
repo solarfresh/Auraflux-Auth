@@ -1,4 +1,5 @@
 import pytest
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from agents.models import ModelProvider
 from services.engine import AurafluxEngineSingleton
@@ -21,7 +22,7 @@ def test_happy_path_initialization():
 
     engine = AurafluxEngineSingleton()
     # The initialization expects providers as a list of dictionaries
-    payload = engine.initialize([{'id': provider.id, 'name': provider.name, 'provider_type': 'openai', 'api_key': 'valid_key'}])
+    payload = async_to_sync(engine.initialize)([{'id': provider.id, 'name': provider.name, 'provider_type': 'openai', 'api_key': 'valid_key'}], force_reinit=True)
     assert payload is not None
     assert payload['loaded_providers_count'] == 1
     assert payload['providers_status'][0]['status'] == "ACTIVE"
@@ -35,7 +36,7 @@ def test_decryption_error_isolation():
 
     engine = AurafluxEngineSingleton()
     # Simulate the DECRYPTION_ERROR case by passing a specific key
-    payload = engine.initialize([{'id': provider.id, 'name': provider.name, 'provider_type': 'openai', 'api_key': 'DECRYPTION_ERROR_SIM'}])
+    payload = async_to_sync(engine.initialize)([{'id': provider.id, 'name': provider.name, 'provider_type': 'openai', 'api_key': 'DECRYPTION_ERROR_SIM'}], force_reinit=True)
 
     # Spec requires it to be DECRYPTION_ERROR.
     assert payload is not None
@@ -45,7 +46,7 @@ def test_decryption_error_isolation():
 def test_empty_database_initialization():
     # Setup empty database scenario
     engine = AurafluxEngineSingleton()
-    payload = engine.initialize([])
+    payload = async_to_sync(engine.initialize)([], force_reinit=True)
 
     assert payload is not None
     assert payload['loaded_providers_count'] == 0
@@ -70,4 +71,4 @@ def test_invalid_provider_initialization():
 
     with pytest.raises(EngineInitializationError):
         # Initializing with None providers should trigger error
-        engine.initialize(providers=None)
+        async_to_sync(engine.initialize)(providers=None)
